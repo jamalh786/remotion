@@ -52,6 +52,19 @@ ELEVENLABS_API_KEY=
 
 If you don't create an env file, you will be prompted for these variables when using CLI.
 
+**Use an OpenAI-compatible gateway (optional)**
+
+To route requests through a gateway such as [OmniRoute](https://github.com/diegosouzapw/OmniRoute), LiteLLM or OpenRouter, add these to `.env`:
+
+```
+OPENAI_BASE_URL=http://localhost:20128/v1
+OPENAI_API_KEY=<your gateway API key>
+OPENAI_MODEL=<chat model or combo name>
+OPENAI_IMAGE_MODEL=<image model>
+```
+
+The chat model must support JSON-schema structured output (`response_format: json_schema`). Image models that return a URL instead of base64 are handled.
+
 **Select voice**
 
 In [`generateVoice()`](cli/service.ts) replace the voice id from ElevenLabs with the one you like. You can use their API for this. Alternatively, you can open any voice on their website and extract the Voice ID from the url (id comes after `voiceId=`).

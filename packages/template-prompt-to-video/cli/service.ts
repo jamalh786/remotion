@@ -6,6 +6,23 @@ import { IMAGE_HEIGHT, IMAGE_WIDTH } from "../src/lib/constants";
 
 let apiKey: string | null = null;
 
+// Any OpenAI-compatible gateway (e.g. OmniRoute at http://localhost:20128/v1)
+// can be used by setting OPENAI_BASE_URL. Defaults keep the original behavior.
+const getBaseUrl = () =>
+  (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(
+    /\/+$/,
+    "",
+  );
+const getChatModel = () => process.env.OPENAI_MODEL || "gpt-4.1";
+const getImageModel = () => process.env.OPENAI_IMAGE_MODEL || "dall-e-3";
+
+// Non-OpenAI models routed through a gateway sometimes wrap JSON in a
+// markdown code fence even when a JSON schema is requested.
+const stripCodeFence = (text: string) => {
+  const match = text.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
+  return match ? match[1] : text;
+};
+
 export const setApiKey = (key: string) => {
   apiKey = key;
 };
@@ -16,14 +33,14 @@ export const openaiStructuredCompletion = async <T>(
 ): Promise<T> => {
   const jsonSchema = z.toJSONSchema(schema);
 
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+  const res = await fetch(`${getBaseUrl()}/chat/completions`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      model: "gpt-4.1",
+      model: getChatModel(),
       messages: [{ role: "user", content: prompt }],
       response_format: {
         type: "json_schema",
@@ -50,7 +67,7 @@ export const openaiStructuredCompletion = async <T>(
     throw new Error("No content in OpenAI response");
   }
 
-  const parsed = JSON.parse(content);
+  const parsed = JSON.parse(stripCodeFence(content));
   return schema.parse(parsed);
 };
 
@@ -73,14 +90,14 @@ export const generateAiImage = async ({
   let lastError: Error | null = null;
 
   while (attempt < maxRetries) {
-    const res = await fetch("https://api.openai.com/v1/images/generations", {
+    const res = await fetch(`${getBaseUrl()}/images/generations`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "dall-e-3",
+        model: getImageModel(),
         prompt,
         size: `${IMAGE_WIDTH}x${IMAGE_HEIGHT}`,
         response_format: "b64_json",
@@ -89,7 +106,20 @@ export const generateAiImage = async ({
 
     if (res.ok) {
       const data = await res.json();
-      const buffer = Buffer.from(data.data[0].b64_json, "base64");
+      const image = data.data?.[0];
+      let buffer: Buffer;
+      if (image?.b64_json) {
+        buffer = Buffer.from(image.b64_json, "base64");
+      } else if (image?.url) {
+        // Some providers ignore response_format and return a URL instead
+        const imageRes = await fetch(image.url);
+        if (!imageRes.ok) {
+          throw new Error(`Failed to download image: ${imageRes.status}`);
+        }
+        buffer = Buffer.from(await imageRes.arrayBuffer());
+      } else {
+        throw new Error("No image data in response");
+      }
       const uint8Array = new Uint8Array(buffer);
 
       saveUint8ArrayToPng(uint8Array, path);
